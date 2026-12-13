@@ -100,6 +100,7 @@ h1,h2,h3{font-weight:400;font-family:'Lilita One',sans-serif;margin:0}
   <div class="foot">
    <span style="font-size:14px;opacity:.85">CPU level</span>
    <div class="seg" id="diff"><button data-d="easy">Easy</button><button data-d="normal" aria-pressed="true">Normal</button><button data-d="hard">Hard</button></div>
+   <span id="diffInfo" style="font-size:12px;opacity:.8;flex:1 1 160px"></span>
    <button class="btn hot" id="start">Fight!</button>
   </div>
  </div>
@@ -314,7 +315,14 @@ const MV={upb:{s:3,a:12,e:10,hb:[0,1.6,.8],dmg:5,bkb:6,g:.06,ang:80,air:1},land:
 const STAGE={main:{l:-8,r:8,top:0,bot:-2.2},plats:[{x:-4.6,y:3,w:3.6},{x:4.6,y:3,w:3.6},{x:0,y:5.8,w:3.6}],blast:{l:-20,r:20,b:-11,t:19}};
 const SLOT=[{c:0xff4b4b,hex:'#ff4b4b',lab:'P1'},{c:0x4b9bff,hex:'#4b9bff',lab:'CPU'},{c:0xffd23f,hex:'#ffd23f',lab:'P3'},{c:0x3ddc84,hex:'#3ddc84',lab:'P4'}];
 const SPAWN={1:[0],2:[-4,4],3:[-5,0,5],4:[-6,-2,2,6]};
-const DIFF={easy:{r:24,agg:.35,sh:.05},normal:{r:12,agg:.62,sh:.22},hard:{r:5,agg:.88,sh:.45}};
+/* CPU levels. r: frames between decisions, agg: how often it attacks when close, sh: chance to block an incoming attack,
+ rec: chance it uses its full recovery when knocked off, recWait: frames before it reacts off-stage, miss: chance it swings the wrong way,
+ dmg: damage multiplier for its hits, di: steers toward the stage when hit, idle: chance it stands around, punish: hits you during your attack's end lag, fire: projectile use */
+const DIFF={
+ easy:{lab:'Easy',r:30,agg:.28,sh:.06,rec:.5,recWait:24,miss:.35,dmg:.7,di:0,idle:.4,punish:0,fire:.25},
+ normal:{lab:'Normal',r:13,agg:.6,sh:.25,rec:.9,recWait:6,miss:.08,dmg:1,di:1,idle:.08,punish:0,fire:.55},
+ hard:{lab:'Hard',r:4,agg:.92,sh:.62,rec:1,recWait:0,miss:0,dmg:1.15,di:1,idle:0,punish:1,fire:.75}};
+const DIFF_INFO={easy:'Slow to react, misses a lot, often falls off. Good for learning.',normal:'A fair fight. Blocks sometimes and recovers well.',hard:'Fast, blocks often, punishes mistakes and hits harder.'};
 
 /* ================= Menus ================= */
 let screen='title',ctlFrom='title';
@@ -330,7 +338,7 @@ function renderSelect(){
  $('#chipMe').innerHTML=`${badge(me)}<span><small>You</small>${me.n}</span>`;
  $('#chipCpu').innerHTML=cp?`${badge(cp)}<span><small>CPU</small>${cp.n}</span>`:`<span class="bd" style="background:#0e2617;border-color:#4b9bff">?</span><span><small>CPU</small>Random</span>`;
  const on=!!net.intent;if(on)sel.mode='me';
- $('#chipCpu').classList.toggle('hide',on);document.querySelector('.foot span').classList.toggle('hide',on);$('#diff').classList.toggle('hide',on);
+ $('#chipCpu').classList.toggle('hide',on);document.querySelector('.foot span').classList.toggle('hide',on);$('#diff').classList.toggle('hide',on);$('#diffInfo').classList.toggle('hide',on);
  $('#start').textContent=on?(net.intent==='host'?'Host match':'Join match'):'Fight!';
  $('#chipMe').setAttribute('aria-pressed',sel.mode==='me');$('#chipCpu').setAttribute('aria-pressed',sel.mode==='cpu');
  const c=cur<0?null:ROSTER[cur];
@@ -343,7 +351,9 @@ function renderSelect(){
 $('#list').addEventListener('click',e=>{const b=e.target.closest('.fc');if(!b)return;const i=+b.dataset.i;if(sel.mode==='me')sel.me=i;else sel.cpu=i;renderSelect()});
 $('#chipMe').onclick=()=>{sel.mode='me';renderSelect()};
 $('#chipCpu').onclick=()=>{sel.mode='cpu';renderSelect()};
-$('#diff').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;sel.d=b.dataset.d;document.querySelectorAll('#diff button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+function setDiff(d){if(!DIFF[d])d='normal';sel.d=d;document.querySelectorAll('#diff button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.d===d));$('#diffInfo').textContent=DIFF_INFO[d];try{localStorage.setItem('bb-diff',d)}catch(e){}}
+$('#diff').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;setDiff(b.dataset.d)});
+{let d='normal';try{d=localStorage.getItem('bb-diff')||'normal'}catch(e){}setDiff(d)}
 $('#goSelect').onclick=()=>{audioOn();net.intent=null;renderSelect();show('select')};
 $('#goControls').onclick=()=>{ctlFrom='title';show('controls')};
 $('#pCtl').onclick=()=>{ctlFrom='pauseOv';show('controls')};
@@ -495,42 +505,61 @@ function humanInput(f){
 
 /* ================= CPU ================= */
 function cpuInput(f,o){
- const D=DIFF[game.diff],ai=f.ai||(f.ai={t:0,h:blankH()}),S=STAGE.main,X=f.def.X.k;
+ const D=DIFF[game.diff]||DIFF.normal,ai=f.ai||(f.ai={t:0,h:blankH(),off:false,giveUp:false,wait:0,seen:null}),S=STAGE.main,X=f.def.X.k;
  const p={jump:false,quick:false,power:false,special:false,down:false};
- if(f.hitstun>0||f.broken>0){const h=blankH();h.x=f.x<0?1:-1;return{h,p}}
+ if(f.hitstun>0||f.broken>0){const h=blankH();if(D.di)h.x=f.x<0?1:-1;return{h,p}}
  const off=f.x<S.l-.2||f.x>S.r+.2||f.y<-.3;
- if(off){const h=blankH(),under=Math.abs(f.x)<S.r+.6&&f.y<S.top-.2;h.x=under?(Math.sign(f.x)||1):(f.x<0?1:-1);
+ if(off){
+  if(!ai.off){ai.off=true;ai.giveUp=Math.random()>D.rec;ai.wait=D.recWait}
+  const h=blankH(),under=Math.abs(f.x)<S.r+.6&&f.y<S.top-.2;
+  if(ai.wait>0){ai.wait--;ai.h=h;ai.t=0;return{h,p}}
+  h.x=under?(Math.sign(f.x)||1):(f.x<0?1:-1);
   if(under&&f.y>S.bot-2.5&&f.vy>0){ai.h=h;ai.t=0;return{h,p}}
   if(f.vy<0&&!f.helpless&&!f.action){
    if(f.jumps<2&&f.y<2)p.jump=true;
-   else if(!f.usedUp&&f.y<-.8){h.y=1;p.special=true}
-   else if((X==='blitz'||X==='uppercut')&&!f.airSp&&f.y>-1.5)p.special=true}
+   else if(!ai.giveUp&&!f.usedUp&&f.y<-.8){h.y=1;p.special=true}
+   else if(!ai.giveUp&&(X==='blitz'||X==='uppercut')&&!f.airSp&&f.y>-1.5)p.special=true}
   ai.h=h;ai.t=0;return{h,p}}
+ ai.off=false;
+ const dx=o.x-f.x,dy=o.y-f.y,ax=Math.abs(dx),s=Math.sign(dx)||1;
+ const face=()=>{if(f.onGround)f.facing=Math.random()<D.miss?-s:s};
+ // React to each new attack once (not on a timer), so higher levels block on reaction
+ const oa=o.action&&o.action.m.hb?o.action:null;
+ const proj=game.projs.find(q=>q.o!==f&&Math.abs(q.x-f.x)<3&&Math.abs(q.y-f.y-1)<1.5&&Math.sign(f.x-q.x)===Math.sign(q.vx));
+ const threat=(oa&&ax<2.4&&Math.abs(dy)<2)?oa:proj||null;
+ if(threat&&threat!==ai.seen&&f.onGround&&!f.action){ai.seen=threat;
+  if(Math.random()<D.sh){const h=blankH();
+   if(X==='counter'){f.facing=s;p.special=true;ai.h=h;ai.t=D.r;return{h,p}}
+   h.shield=true;ai.h=h;ai.t=Math.max(14,D.r);return{h,p}}}
+ // Hard: punish an attack that missed while it's stuck in end lag
+ if(D.punish&&oa&&oa.t>oa.m.s+oa.m.a&&ax<1.9&&Math.abs(dy)<1.3&&!f.action&&!ai.h.shield){
+  f.facing=s;if(o.dmg>85)p.power=true;else p.quick=true;ai.t=D.r;ai.h=blankH();return{h:ai.h,p}}
  if(--ai.t>0)return{h:ai.h,p};
  ai.t=D.r+Math.floor(Math.random()*D.r*.5);
- const h=blankH(),dx=o.x-f.x,dy=o.y-f.y,ax=Math.abs(dx),s=Math.sign(dx)||1,r=Math.random();
+ const h=blankH(),r=Math.random();
  if(o.dead){h.x=Math.abs(f.x)>3?-Math.sign(f.x):0;ai.h=h;return{h,p}}
- const threat=(o.action&&o.action.m.hb&&ax<2.4&&Math.abs(dy)<2)||game.projs.some(q=>q.o!==f&&Math.abs(q.x-f.x)<3&&Math.abs(q.y-f.y-1)<1.5);
- if(threat&&f.onGround&&r<D.sh){if(X==='counter'){f.facing=s;p.special=true}else{h.shield=true;ai.t=Math.max(8,D.r)}}
- else if(ax<1.7&&Math.abs(dy)<1.3&&r<D.agg){
-  if(f.onGround)f.facing=s;const r2=Math.random();
+ if(ax<1.7&&Math.abs(dy)<1.3&&r<D.agg){
+  face();const r2=Math.random(),kill=D.punish?(o.dmg>85?.2:.65):(o.dmg>80?.35:.62);
   if((X==='swing'||X==='spin'||X==='uppercut')&&r2<.22)p.special=true;
-  else if(r2<(o.dmg>80?.35:.62))p.quick=true;else p.power=true;
+  else if(r2<kill)p.quick=true;else p.power=true;
+  if(D.punish)ai.t=Math.min(ai.t,6);
  }
  else if(dy>1.6&&ax<2.2){
-  if(X==='uppercut'&&r<.4)p.special=true;
+  if(X==='uppercut'&&r<.4*D.fire/.55)p.special=true;
   else if(f.onGround&&r<.6)p.jump=true;
   else if(!f.onGround&&r<D.agg){if(f.def.P.hb[1]>1.5)p.power=true;else p.quick=true}
  }
  else if(!f.onGround&&dy<-1.2&&ax<1.3&&r<D.agg){if(X==='slam')p.special=true;else p.quick=true}
+ else if(Math.random()<D.idle){ai.t+=D.r}
  else{
   h.x=s;
-  if(FIRE_KIND[X]&&ax>3.5&&Math.abs(dy)<1.6&&r<D.agg*.55){p.special=true;f.facing=s;if(X==='lob'&&ax<5.5)h.x=0}
+  if(FIRE_KIND[X]&&ax>3.5&&Math.abs(dy)<1.6&&r<D.agg*D.fire){p.special=true;f.facing=s;if(X==='lob'&&ax<5.5)h.x=0}
   else if(X==='blitz'&&ax>2.5&&ax<7&&Math.abs(dy)<1&&r<D.agg*.4)p.special=true;
   else if(X==='teleport'&&ax>4&&r<D.agg*.25)p.special=true;
   else if(dy>1.2&&f.onGround&&r<.5)p.jump=true;
   if(f.onGround&&!f.onPlat&&((f.x>S.r-1&&s>0)||(f.x<S.l+1&&s<0)))h.x=0;
   if(f.onPlat&&dy<-1&&r<.5){p.down=true;h.y=-1}
+  if(D.punish&&!f.onGround&&f.vy<0&&dy<-.5)h.y=-1;
  }
  ai.h=h;return{h,p};
 }
@@ -631,7 +660,7 @@ function applyHit(att,o,m,hx,hy,dir){
  if(o.invuln>0||o.dead)return;
  o.lastHit=att;o.lastHitF=game.frame;
  if(countering(o)){doCounter(o,att);applyHit(o,att,o.def.X.cnt,att.x,att.y+1,o.facing);return}
- const pw=att.def.power,dmg=m.dmg*pw;
+ const pw=att.def.power,dmg=m.dmg*pw*(att.cpu&&!game.online?(DIFF[game.diff]||DIFF.normal).dmg:1);
  if(o.shielding){o.shield-=dmg*1.6;o.vx=dir*4;game.hitlag=4;sfx('block');spark(hx,hy,.45,0x9ad0ff);
   if(o.shield<=0){o.shield=0;o.shielding=false;o.broken=150;o.vy=9;sfx('brk')}return}
  o.dmg=Math.min(999,o.dmg+dmg);
@@ -721,7 +750,7 @@ function startMatch(o={}){
  if(isTouch)$('#touch').classList.remove('hide');
  paused=false;
 }
-function labFor(i){if(!game.online)return SLOT[i].lab;return i===mySlot()?'You':(cleanName(game.names&&game.names[i])||'Player '+(i+1))}
+function labFor(i){if(!game.online)return game.fs[i].cpu?(DIFF[game.diff]||DIFF.normal).lab+' CPU':SLOT[i].lab;return i===mySlot()?'You':(cleanName(game.names&&game.names[i])||'Player '+(i+1))}
 const mySlot=()=>net.role==='guest'?net.slot:0;
 function hudBuild(){
  hudCache=game.fs.map(()=>'');$('#hud').classList.toggle('many',game.fs.length>2);
@@ -737,7 +766,7 @@ function showOver(left){
  const who=on?(cleanName(game.names&&game.names[w.slot])||'Player '+(w.slot+1)):'';
  $('#winTxt').textContent=me?'You win!':`${on?who:w.def.n} wins`;$('#winTxt').style.color=SLOT[w.slot].hex;
  $('#winSub').textContent=me?`${w.def.n} took it with ${st}, ${w.kos} KO${w.kos===1?'':'s'}.`+wait:
-  on?`${who}'s ${w.def.n} won with ${st}.`+(guest?wait:' Run it back?'):`The CPU's ${w.def.n} won with ${st}. Run it back?`}
+  on?`${who}'s ${w.def.n} won with ${st}.`+(guest?wait:' Run it back?'):`The ${(DIFF[game.diff]||DIFF.normal).lab} CPU's ${w.def.n} won with ${st}. Run it back?`}
  show('over');$('#touch').classList.add('hide');$('#pause').classList.add('hide');
 }
 function leaveMatch(to){clearMatch();['#hud','#pause','#touch'].forEach(s=>$(s).classList.add('hide'));banner('');paused=false;if(to==='select')renderSelect();show(to)}
