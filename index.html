@@ -99,7 +99,7 @@ h1,h2,h3{font-weight:400;font-family:'Lilita One',sans-serif;margin:0}
   </div>
   <div class="foot">
    <span style="font-size:14px;opacity:.85">CPU level</span>
-   <div class="seg" id="diff"><button data-d="easy">Easy</button><button data-d="normal" aria-pressed="true">Normal</button><button data-d="hard">Hard</button></div>
+   <div class="seg" id="diff"><button data-d="easy">Easy</button><button data-d="normal" aria-pressed="true">Normal</button><button data-d="hard">Hard</button><button data-d="boss">Boss</button></div>
    <span id="diffInfo" style="font-size:12px;opacity:.8;flex:1 1 160px"></span>
    <button class="btn hot" id="start">Fight!</button>
   </div>
@@ -319,10 +319,11 @@ const SPAWN={1:[0],2:[-4,4],3:[-5,0,5],4:[-6,-2,2,6]};
  rec: chance it uses its full recovery when knocked off, recWait: frames before it reacts off-stage, miss: chance it swings the wrong way,
  dmg: damage multiplier for its hits, di: steers toward the stage when hit, idle: chance it stands around, punish: hits you during your attack's end lag, fire: projectile use */
 const DIFF={
- easy:{lab:'Easy',r:30,agg:.28,sh:.06,rec:.5,recWait:24,miss:.35,dmg:.7,di:0,idle:.4,punish:0,fire:.25},
+ easy:{lab:'Easy',r:24,agg:.5,sh:.06,rec:.5,recWait:24,miss:.35,dmg:.7,di:0,idle:.22,punish:0,fire:.25},
  normal:{lab:'Normal',r:13,agg:.6,sh:.25,rec:.9,recWait:6,miss:.08,dmg:1,di:1,idle:.08,punish:0,fire:.55},
- hard:{lab:'Hard',r:4,agg:.92,sh:.62,rec:1,recWait:0,miss:0,dmg:1.15,di:1,idle:0,punish:1,fire:.75}};
-const DIFF_INFO={easy:'Slow to react, misses a lot, often falls off. Good for learning.',normal:'A fair fight. Blocks sometimes and recovers well.',hard:'Fast, blocks often, punishes mistakes and hits harder.'};
+ hard:{lab:'Hard',r:4,agg:.92,sh:.62,rec:1,recWait:0,miss:0,dmg:1.15,di:1,idle:0,punish:1,fire:.75},
+ boss:{lab:'Boss',r:2,agg:.97,sh:.82,rec:1,recWait:0,miss:0,dmg:1.3,di:1,idle:0,punish:1,fire:.85,kb:.8,big:1.18}};
+const DIFF_INFO={easy:'Slow to react, misses a lot, often falls off. Good for learning.',normal:'A fair fight. Blocks sometimes and recovers well.',hard:'Fast, blocks often, punishes mistakes and hits harder.',boss:'Bigger and heavier. Blocks almost everything and hits hardest. Good luck.'};
 
 /* ================= Menus ================= */
 let screen='title',ctlFrom='title';
@@ -534,9 +535,11 @@ function cpuInput(f,o){
  // Hard: punish an attack that missed while it's stuck in end lag
  if(D.punish&&oa&&oa.t>oa.m.s+oa.m.a&&ax<1.9&&Math.abs(dy)<1.3&&!f.action&&!ai.h.shield){
   f.facing=s;if(o.dmg>85)p.power=true;else p.quick=true;ai.t=D.r;ai.h=blankH();return{h:ai.h,p}}
+ if(ai.climb&&ai.tx!=null&&!f.onGround&&!f.action){const d=ai.tx-f.x,want=Math.max(-1,Math.min(1,d*1.5))*f.def.air;ai.h.x=Math.max(-1,Math.min(1,(want-f.vx)*.5))}
+ if(ai.climb&&!f.onGround&&!f.action&&!f.helpless&&f.jumps<2&&f.vy<1.5&&o.y>f.y+.8&&!o.dead&&(!ai.way||(f.vy<0&&f.y<ai.way.y+.2)))p.jump=true;
  if(--ai.t>0)return{h:ai.h,p};
  ai.t=D.r+Math.floor(Math.random()*D.r*.5);
- const h=blankH(),r=Math.random();
+ const h=blankH(),r=Math.random();ai.tx=null;if(o.dead||f.onPlat||(dy<=1.2&&f.onGround))ai.way=null;ai.climb=(dy>1.2||!!ai.way)&&!o.dead;
  if(o.dead){h.x=Math.abs(f.x)>3?-Math.sign(f.x):0;ai.h=h;return{h,p}}
  if(ax<1.7&&Math.abs(dy)<1.3&&r<D.agg){
   face();const r2=Math.random(),kill=D.punish?(o.dmg>85?.2:.65):(o.dmg>80?.35:.62);
@@ -544,16 +547,24 @@ function cpuInput(f,o){
   else if(r2<kill)p.quick=true;else p.power=true;
   if(D.punish)ai.t=Math.min(ai.t,6);
  }
- else if(dy>1.6&&ax<2.2){
+ else if(dy>1.6&&dy<3.2&&ax<2.2){
   if(X==='uppercut'&&r<.4*D.fire/.55)p.special=true;
   else if(f.onGround&&r<.6)p.jump=true;
   else if(!f.onGround&&r<D.agg){if(f.def.P.hb[1]>1.5)p.power=true;else p.quick=true}
  }
  else if(!f.onGround&&dy<-1.2&&ax<1.3&&r<D.agg){if(X==='slam')p.special=true;else p.quick=true}
  else if(Math.random()<D.idle){ai.t+=D.r}
+ else if(ai.climb){
+  let tx=o.x;
+  if(dy>3.2&&!f.onPlat&&!ai.way)ai.way=STAGE.plats.filter(q=>q.y<4).sort((a,b)=>Math.abs(a.x-f.x)-Math.abs(b.x-f.x))[0]||null;
+  if(ai.way)tx=ai.way.x;ai.tx=tx;
+  const d=tx-f.x;h.x=f.onGround?Math.max(-1,Math.min(1,d*1.2)):Math.sign(d);
+  if(f.onGround&&Math.abs(d)<(f.onPlat?3.2:.9)&&r<.5+D.agg*.5)p.jump=true;
+  if(f.onGround&&!f.onPlat&&((f.x>S.r-1&&h.x>0)||(f.x<S.l+1&&h.x<0)))h.x=0;
+ }
  else{
   h.x=s;
-  if(FIRE_KIND[X]&&ax>3.5&&Math.abs(dy)<1.6&&r<D.agg*D.fire){p.special=true;f.facing=s;if(X==='lob'&&ax<5.5)h.x=0}
+  if(FIRE_KIND[X]&&(X!=='wave'||f.onGround)&&ax>3.5&&Math.abs(dy)<1.6&&r<D.agg*D.fire){p.special=true;f.facing=s;if(X==='lob'&&ax<5.5)h.x=0}
   else if(X==='blitz'&&ax>2.5&&ax<7&&Math.abs(dy)<1&&r<D.agg*.4)p.special=true;
   else if(X==='teleport'&&ax>4&&r<D.agg*.25)p.special=true;
   else if(dy>1.2&&f.onGround&&r<.5)p.jump=true;
@@ -667,7 +678,7 @@ function applyHit(att,o,m,hx,hy,dir){
  const oa=o.action;
  if(oa&&oa.m.armor&&oa.t<=oa.m.s+oa.m.a){game.hitlag=5;spark(hx,hy,.5,0xffffff);sfx('block');return}
  let ang=m.ang;if(o.onGround&&ang<0)ang=35;
- const sp=(m.bkb+o.dmg*m.g)*2.2*(.9+.1*pw)/Math.sqrt(o.def.weight),r=ang*Math.PI/180;
+ const sp=(m.bkb+o.dmg*m.g)*2.2*(.9+.1*pw)/Math.sqrt(o.def.weight)*(o.cpu&&!game.online?((DIFF[game.diff]||DIFF.normal).kb||1):1),r=ang*Math.PI/180;
  o.vx=Math.cos(r)*sp*dir;o.vy=Math.sin(r)*sp;o.onGround=false;o.y+=.06;
  o.hitstun=Math.floor(sp*.85);o.action=null;o.fastFall=false;o.helpless=false;o.usedUp=false;o.shielding=false;
  game.hitlag=Math.max(game.hitlag,Math.floor(3+dmg/2.5));game.shake=Math.min(.08+sp/90,.7);
@@ -741,6 +752,7 @@ function startMatch(o={}){
  else{let ci=sel.cpu;if(ci<0){do ci=Math.floor(Math.random()*ROSTER.length);while(ci===sel.me)}players=[{ch:sel.me},{ch:ci,cpu:true}]}
  const n=players.length,xs=SPAWN[n]||SPAWN[2];
  game={fs:players.map((p,i)=>makeFighter(ROSTER[clampIdx(p.ch)],i,xs[i],!!p.cpu)),names:players.map(p=>p.nm||''),projs:[],hitlag:0,shake:0,cd:200,diff:sel.d,frame:0,ending:0,winner:null,done:false,online:!!o.online};
+ if(!o.online){const B=(DIFF[game.diff]||{}).big;if(B)game.fs.forEach(f=>{if(f.cpu)f.mesh.root.scale.setScalar(B)})}
  if(o.online){
   game.ids=players.map(p=>p.g?p.g.id:null);
   players.forEach((p,i)=>{if(!p.g)return;const f=game.fs[i];f.remote=true;f.g=p.g;p.g.slot=i;p.g.lastRecv=performance.now();f.rc=((p.g.rin&&p.g.rin.c)||[0,0,0,0,0]).map(v=>+v||0)});
