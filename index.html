@@ -4,7 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Bluegrass Brawl</title>
-<meta name="description" content="Bluegrass Brawl: a free 3D platform fighter with 20 original fighters. Play the CPU or a friend online, on phone or computer.">
+<meta name="description" content="Bluegrass Brawl: a free 3D platform fighter with 20 original fighters and 20 Kentucky stages. Play the CPU or up to 3 friends online, on phone or computer.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Bluegrass Pixel Co.">
+<meta property="og:title" content="Bluegrass Brawl">
+<meta property="og:description" content="Free 3D fighting game with 20 fighters and 20 Kentucky stages. Fight the CPU or up to 3 friends online, on phone or computer. No download.">
+<meta property="og:url" content="https://parpirates.github.io/bluegrass-brawl/">
+<meta property="og:image" content="https://parpirates.github.io/bluegrass-brawl/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Bluegrass Brawl: two fighters face off under a sandstone arch at Red River Gorge">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="x-search" content="A playable 3D platform fighter in a chunky low-poly retro console style. Pick from a roster of 20 original fighters, each with a quick attack, a power attack and a special ability, and battle a computer opponent on a floating bluegrass-country stage. Has a title menu, a scrollable fighter select list with move details, and a controls screen for keyboard, gamepad and touch. Similar to classic party brawler games.">
 <meta name="theme-color" content="#0d2a1d">
 <meta name="mobile-web-app-capable" content="yes">
@@ -13,6 +23,7 @@
 <meta name="apple-mobile-web-app-title" content="Bluegrass Brawl">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
 <style>
@@ -954,6 +965,7 @@ function startMatch(o={}){
  $('#hud').classList.remove('hide');$('#pause').classList.remove('hide');
  if(isTouch)$('#touch').classList.remove('hide');
  paused=false;
+ try{const G=window.goatcounter;if(G&&G.count)G.count({path:'match-'+(o.online?(o.teams?'online-2v2':'online'):'cpu-'+sel.d),title:STAGES[si].n,event:true})}catch(e){}
  tip(STAGES[si].n+(isTouch&&innerHeight>innerWidth?' · turn sideways for a bigger view':''));
 }
 function labFor(i){if(!game.online)return game.fs[i].cpu?(DIFF[game.diff]||DIFF.normal).lab+' CPU':SLOT[i].lab;return i===mySlot()?'You':(cleanName(game.names&&game.names[i])||'Player '+(i+1))}
@@ -1291,5 +1303,6 @@ function frame(now){
 requestAnimationFrame(frame);
 }
 </script>
+<script data-goatcounter="https://bluegrassbrawl.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </body>
 </html>
